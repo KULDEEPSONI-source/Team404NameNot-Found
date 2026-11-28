@@ -1,0 +1,4 @@
+# Intentionally outdated dependencies for BugHunter Demo Scan
+PyYAML==5.3
+urllib3==1.25.8
+Flask==1.1.2

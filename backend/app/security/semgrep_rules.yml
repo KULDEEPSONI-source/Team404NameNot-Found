@@ -1,0 +1,76 @@
+rules:
+  - id: bughunter-python-sql-format
+    languages: [python]
+    message: Potential SQL query built with string formatting or concatenation. Use parameterized queries instead.
+    severity: ERROR
+    metadata:
+      cwe: CWE-89
+      category: Injection
+    patterns:
+      - pattern-either:
+          - pattern: $CURSOR.execute(f"...", ...)
+          - pattern: $CURSOR.execute("..." % $ARG, ...)
+          - pattern: $CURSOR.execute("...".format(...), ...)
+          - pattern: $CURSOR.execute($A + $B, ...)
+
+  - id: bughunter-python-subprocess-shell
+    languages: [python]
+    message: Subprocess invocation with shell=True increases command injection risk when inputs are untrusted.
+    severity: ERROR
+    metadata:
+      cwe: CWE-78
+      category: Command Injection
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: bughunter-python-eval-exec
+    languages: [python]
+    message: Dynamic code execution via eval() or exec() detected.
+    severity: ERROR
+    metadata:
+      cwe: CWE-95
+      category: Code Injection
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: bughunter-python-yaml-unsafe-load
+    languages: [python]
+    message: yaml.load() without SafeLoader can deserialize arbitrary objects. Use yaml.safe_load().
+    severity: WARNING
+    metadata:
+      cwe: CWE-502
+      category: Insecure Deserialization
+    patterns:
+      - pattern: yaml.load($DATA)
+      - pattern-not: yaml.load($DATA, Loader=yaml.SafeLoader)
+
+  - id: bughunter-python-pickle-loads
+    languages: [python]
+    message: Deserializing untrusted data with pickle can execute arbitrary code.
+    severity: ERROR
+    metadata:
+      cwe: CWE-502
+      category: Insecure Deserialization
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+
+  - id: bughunter-python-flask-debug
+    languages: [python]
+    message: Application debug mode enabled (debug=True), which can expose stack traces or interactive debuggers.
+    severity: WARNING
+    metadata:
+      cwe: CWE-489
+      category: Security Misconfiguration
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: bughunter-js-innerhtml
+    languages: [javascript, typescript]
+    message: Direct assignment to innerHTML or dangerouslySetInnerHTML may expose XSS if input is unsanitized.
+    severity: WARNING
+    metadata:
+      cwe: CWE-79
+      category: Cross-Site Scripting
+    pattern-either:
+      - pattern: $EL.innerHTML = $VAL
+      - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $VAL }} ... />'
