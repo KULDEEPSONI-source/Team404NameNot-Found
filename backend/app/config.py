@@ -40,7 +40,10 @@ class Settings(BaseSettings):
     playwright_timeout_seconds: int = 30
 
     # CORS
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,"
+        "http://127.0.0.1:4173,https://team404-name-not-found-6qsj.vercel.app"
+    )
 
     @property
     def allowed_hosts_list(self) -> List[str]:

@@ -11,7 +11,14 @@ import type {
   WorkflowSession,
 } from "../types";
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+const apiUrl = configuredApiUrl || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
+
+if (!apiUrl) {
+  throw new Error("VITE_API_URL must be configured for production.");
+}
+
+export const API_BASE_URL = apiUrl.replace(/\/+$/, "").replace(/\/api$/i, "");
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,

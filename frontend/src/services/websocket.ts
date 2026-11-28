@@ -1,3 +1,5 @@
+import { API_BASE_URL } from "./api";
+
 export type LiveEventMessage = {
   type: "agent_status" | "agent_log" | "scan_progress";
   data: Record<string, unknown>;
@@ -7,20 +9,44 @@ export function connectLiveEventStream(
   onMessage: (msg: LiveEventMessage) => void,
   onStatusChange?: (connected: boolean) => void
 ): () => void {
-  const apiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
-  const wsUrl = apiBase
-    ? `${apiBase.replace(/^http/, "ws")}/ws/events`
-    : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/events`;
+  const wsAddress = new URL(API_BASE_URL);
+  if (wsAddress.protocol !== "http:" && wsAddress.protocol !== "https:") {
+    throw new Error("VITE_API_URL must use HTTP or HTTPS.");
+  }
+  wsAddress.protocol = wsAddress.protocol === "https:" ? "wss:" : "ws:";
+  wsAddress.pathname = "/ws/events";
+  wsAddress.search = "";
+  wsAddress.hash = "";
+  const wsUrl = wsAddress.toString();
 
   let ws: WebSocket | null = null;
   let closed = false;
   let reconnectTimer: number | null = null;
+  let stableConnectionTimer: number | null = null;
+  let reconnectAttempts = 0;
+  const maxReconnectAttempts = 5;
+
+  const scheduleReconnect = () => {
+    if (closed || reconnectTimer !== null || reconnectAttempts >= maxReconnectAttempts) return;
+    const delay = Math.min(2500 * 2 ** reconnectAttempts, 30000);
+    reconnectAttempts += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
 
   const connect = () => {
     if (closed) return;
     try {
       ws = new WebSocket(wsUrl);
-      ws.onopen = () => onStatusChange?.(true);
+      ws.onopen = () => {
+        onStatusChange?.(true);
+        stableConnectionTimer = window.setTimeout(() => {
+          reconnectAttempts = 0;
+          stableConnectionTimer = null;
+        }, 30000);
+      };
       ws.onmessage = (evt) => {
         try {
           const parsed = JSON.parse(evt.data) as LiveEventMessage;
@@ -31,18 +57,18 @@ export function connectLiveEventStream(
       };
       ws.onclose = () => {
         onStatusChange?.(false);
-        if (!closed) {
-          reconnectTimer = window.setTimeout(connect, 2500);
+        if (stableConnectionTimer !== null) {
+          window.clearTimeout(stableConnectionTimer);
+          stableConnectionTimer = null;
         }
+        scheduleReconnect();
       };
       ws.onerror = () => {
         ws?.close();
       };
     } catch {
       onStatusChange?.(false);
-      if (!closed) {
-        reconnectTimer = window.setTimeout(connect, 3000);
-      }
+      scheduleReconnect();
     }
   };
 
@@ -50,7 +76,8 @@ export function connectLiveEventStream(
 
   return () => {
     closed = true;
-    if (reconnectTimer) window.clearTimeout(reconnectTimer);
+    if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+    if (stableConnectionTimer !== null) window.clearTimeout(stableConnectionTimer);
     ws?.close();
   };
 }

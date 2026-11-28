@@ -93,6 +93,23 @@ def test_health_and_dashboard_and_demo_scan_and_reports(monkeypatch):
         assert {event["progress"] for event in scan_progress} >= {10, 25, 48, 68, 82, 100}
 
 
+def test_vercel_origin_cors_and_websocket_route():
+    origin = "https://team404-name-not-found-6qsj.vercel.app"
+    with TestClient(app) as client:
+        preflight = client.options(
+            "/api/dashboard/stats",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == origin
+
+        with client.websocket_connect("/ws/events", headers={"origin": origin}) as websocket:
+            assert websocket.receive_json()["type"] == "agent_status"
+
+
 def test_security_tool_failure_marks_scan_failed(monkeypatch):
     def fail_scan(*args, **kwargs):
         del args, kwargs
