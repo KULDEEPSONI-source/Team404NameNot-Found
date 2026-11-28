@@ -94,7 +94,7 @@ def test_health_and_dashboard_and_demo_scan_and_reports(monkeypatch):
 
 
 def test_vercel_origin_cors_and_websocket_route():
-    origin = "https://team404-name-not-found-6qsj.vercel.app"
+    origin = "https://team404-name-not-found.vercel.app"
     with TestClient(app) as client:
         preflight = client.options(
             "/api/dashboard/stats",

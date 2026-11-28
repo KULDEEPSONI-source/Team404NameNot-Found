@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,"
-        "http://127.0.0.1:4173,https://team404-name-not-found-6qsj.vercel.app"
+        "http://127.0.0.1:4173,https://team404-name-not-found.vercel.app"
     )
 
     @property
