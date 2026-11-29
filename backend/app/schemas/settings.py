@@ -14,6 +14,10 @@ class SettingsPayload(BaseModel):
 class SettingsResponse(SettingsPayload):
     ollama_available: bool = False
     available_models: List[str] = Field(default_factory=list)
+    ai_provider: str = "ollama"
+    ai_model: str = "llama3.2"
+    ai_available: bool = False
+    ai_status: str = "AI provider status unavailable."
     semgrep_available: bool = False
     bandit_available: bool = False
     playwright_available: bool = False

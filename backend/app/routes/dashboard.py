@@ -13,13 +13,15 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 @router.get("/health")
 def health_check(db: Session = Depends(get_db)):
     runtime = get_runtime_settings(db)
-    caps = get_tool_capabilities(runtime["ollama_base_url"])
+    caps = get_tool_capabilities(runtime)
     return {
         "status": "ok",
         "service": "BugHunter",
         "capabilities": caps,
         "ollama_model": runtime["ollama_model"],
         "ollama_enabled": runtime["ollama_enabled"],
+        "ai_provider": runtime["ai_provider"],
+        "ai_model": runtime["ai_model"],
     }
 
 

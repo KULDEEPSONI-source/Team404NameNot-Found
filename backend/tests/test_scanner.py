@@ -115,6 +115,82 @@ def test_ai_service_falls_back_when_requested_model_is_unavailable(monkeypatch):
     assert enriched[0]["ai_explanation"].startswith("[Deterministic Security Guidance")
 
 
+def test_ai_service_reports_hosted_generation_and_fallback_per_finding(monkeypatch):
+    finding = {
+        "title": "Test Finding",
+        "description": "Sample issue",
+        "remediation": "Use safe API",
+        "severity": "Medium",
+        "file_or_endpoint": "app.py",
+        "evidence": "Verified evidence",
+    }
+
+    monkeypatch.setattr(
+        ai_module,
+        "check_openai_compatible_status",
+        lambda base_url, api_key: (True, ["hosted-model"], "connected"),
+    )
+    monkeypatch.setattr(ai_module.settings, "ai_api_key", "backend-only-test-key")
+    monkeypatch.setattr(
+        ai_service,
+        "_query_openai_compatible",
+        lambda item, **kwargs: (
+            ("Generated explanation from verified evidence.", "")
+            if item["title"] == "Test Finding"
+            else (None, "Hosted AI provider rate limit reached (HTTP 429).")
+        ),
+    )
+
+    enriched, ai_used, message = ai_service.enrich_findings(
+        [finding, {**finding, "title": "Second Finding"}],
+        ollama_base_url="http://127.0.0.1:11434",
+        ollama_model="llama3.2",
+        ollama_enabled=True,
+        ai_provider="openai-compatible",
+        ai_base_url="https://ai.example.test/v1",
+        ai_model="hosted-model",
+    )
+
+    assert ai_used
+    assert enriched[0]["ai_explanation"] == "Generated explanation from verified evidence."
+    assert enriched[1]["ai_explanation"].startswith("[Deterministic Security Guidance")
+    assert "generated guidance for 1 of 2 finding(s)" in message
+    assert "deterministic fallback used for 1" in message
+
+
+def test_ai_service_marks_hosted_provider_unavailable_as_deterministic(monkeypatch):
+    finding = {
+        "title": "Test Finding",
+        "description": "Sample issue",
+        "remediation": "Use safe API",
+        "severity": "Medium",
+        "file_or_endpoint": "app.py",
+    }
+    monkeypatch.setattr(
+        ai_module,
+        "check_openai_compatible_status",
+        lambda base_url, api_key: (
+            False,
+            [],
+            "AI_API_KEY is not configured on the backend; deterministic fallback active.",
+        ),
+    )
+
+    enriched, ai_used, message = ai_service.enrich_findings(
+        [finding],
+        ollama_base_url="http://127.0.0.1:11434",
+        ollama_model="llama3.2",
+        ollama_enabled=True,
+        ai_provider="openai-compatible",
+        ai_base_url="https://ai.example.test/v1",
+        ai_model="hosted-model",
+    )
+
+    assert not ai_used
+    assert "AI_API_KEY is not configured" in message
+    assert enriched[0]["ai_explanation"].startswith("[Deterministic Security Guidance")
+
+
 def test_bandit_accepts_findings_exit_code_and_normalizes_output(monkeypatch, tmp_path: Path):
     source = tmp_path / "unsafe.py"
     source.write_text("import subprocess\n", encoding="utf-8")

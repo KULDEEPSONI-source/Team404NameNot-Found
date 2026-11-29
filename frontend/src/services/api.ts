@@ -109,7 +109,7 @@ export const api = {
   getWorkflow: (id: string) => apiClient.get<WorkflowSession>(`/api/workflows/${id}`).then((r) => r.data),
 
   getSettings: () => apiClient.get<SettingsData>("/api/settings").then((r) => r.data),
-  updateSettings: (payload: Omit<SettingsData, "ollama_available" | "available_models" | "semgrep_available" | "bandit_available" | "playwright_available">) =>
+  updateSettings: (payload: Omit<SettingsData, "ai_provider" | "ai_model" | "ai_available" | "ai_status" | "ollama_available" | "available_models" | "semgrep_available" | "bandit_available" | "playwright_available">) =>
     apiClient.put<SettingsData>("/api/settings", payload).then((r) => r.data),
 
   reportUrl: (scanId: string, format: "json" | "html" | "pdf") =>

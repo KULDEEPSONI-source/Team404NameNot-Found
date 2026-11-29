@@ -194,6 +194,10 @@ export interface SettingsData {
   ollama_base_url: string;
   ollama_model: string;
   ollama_enabled: boolean;
+  ai_provider: string;
+  ai_model: string;
+  ai_available: boolean;
+  ai_status: string;
   allowed_hosts: string[];
   allow_localhost_only: boolean;
   scan_timeout_seconds: number;

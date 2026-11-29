@@ -1,14 +1,13 @@
 from typing import Any, Dict, List, Tuple
+
 import httpx
+
 from app.config import settings
-from app.services.settings_service import check_ollama_status
+from app.services.settings_service import check_ollama_status, check_openai_compatible_status
 
 
 class AIService:
-    """
-    Modular local Ollama integration for security finding explanation and remediation.
-    Falls back cleanly to deterministic analysis when Ollama is unavailable.
-    """
+    """Enrich verified findings with a configured model, or deterministic guidance."""
 
     def enrich_findings(
         self,
@@ -17,59 +16,159 @@ class AIService:
         ollama_base_url: str,
         ollama_model: str,
         ollama_enabled: bool,
+        ai_provider: str = "ollama",
+        ai_base_url: str | None = None,
+        ai_model: str | None = None,
     ) -> Tuple[List[Dict[str, Any]], bool, str]:
-        """
-        Enrich normalized findings with Ollama explanations when reachable.
-        Returns (enriched_findings, ai_used, status_message).
-        """
         if not findings:
             return findings, False, "No findings to enrich."
 
         if not ollama_enabled:
-            for f in findings:
-                f["ai_explanation"] = self._deterministic_explanation(f, reason="AI enrichment disabled in settings.")
+            for finding in findings:
+                finding["ai_explanation"] = self._deterministic_explanation(
+                    finding, reason="AI enrichment disabled in settings."
+                )
             return findings, False, "AI enrichment disabled; deterministic analysis used."
 
-        available, models = check_ollama_status(ollama_base_url)
-        if not available:
-            for f in findings:
-                f["ai_explanation"] = self._deterministic_explanation(
-                    f, reason=f"Ollama unavailable at {ollama_base_url}."
+        provider = ai_provider.strip().lower()
+        base_url = (ai_base_url or ollama_base_url).rstrip("/")
+        model = (ai_model or ollama_model).strip()
+        if provider == "ollama":
+            available, models = check_ollama_status(base_url)
+            provider_name = "Ollama"
+        elif provider == "openai-compatible":
+            if not model:
+                return self._fallback_all(
+                    findings, "AI_MODEL is not configured on the backend; deterministic fallback active."
                 )
-            return findings, False, f"Ollama unavailable at {ollama_base_url}; deterministic fallback active."
+            available, models, status_message = check_openai_compatible_status(
+                base_url, settings.ai_api_key
+            )
+            provider_name = "hosted AI provider"
+            if not available:
+                return self._fallback_all(findings, status_message)
+        else:
+            return self._fallback_all(
+                findings,
+                f"Unsupported AI provider '{provider}'; deterministic fallback active.",
+            )
 
-        chosen_model = ollama_model
-        if models and ollama_model not in models:
-            # Prefer matching prefix (e.g. llama3.2:latest) before falling back to first pulled model
-            matched = [m for m in models if m.startswith(ollama_model)]
+        if not available:
+            reason = (
+                f"Ollama unavailable at {base_url}; deterministic fallback active."
+                if provider == "ollama"
+                else f"{provider_name} is unreachable at {base_url}; deterministic fallback active."
+            )
+            return self._fallback_all(findings, reason)
+
+        chosen_model = model
+        if provider == "ollama" and models and model not in models:
+            matched = [available_model for available_model in models if available_model.startswith(model)]
             chosen_model = matched[0] if matched else models[0]
 
-        enriched_any = False
-        for finding in findings[:12]:  # Cap LLM calls per scan for responsiveness
-            explanation = self._query_ollama(
-                finding,
-                base_url=ollama_base_url,
-                model=chosen_model,
-            )
+        ai_count = 0
+        last_error = ""
+        for finding in findings[:12]:
+            if provider == "ollama":
+                explanation = self._query_ollama(finding, base_url=base_url, model=chosen_model)
+                error = f"{provider_name} model '{chosen_model}' did not return a response."
+            else:
+                explanation, error = self._query_openai_compatible(
+                    finding,
+                    base_url=base_url,
+                    model=chosen_model,
+                    api_key=settings.ai_api_key,
+                )
             if explanation:
                 finding["ai_explanation"] = explanation
-                enriched_any = True
+                ai_count += 1
             else:
-                finding["ai_explanation"] = self._deterministic_explanation(
-                    finding, reason=f"Ollama model '{chosen_model}' did not return a response."
-                )
+                last_error = error
+                finding["ai_explanation"] = self._deterministic_explanation(finding, reason=error)
 
+        fallback_count = len(findings) - ai_count
         for finding in findings[12:]:
             finding["ai_explanation"] = self._deterministic_explanation(
-                finding, reason="Summarized via deterministic rule engine (batch cap reached)."
+                finding, reason="Deterministic fallback used because the per-scan AI limit was reached."
             )
 
-        if enriched_any:
-            return findings, True, f"Enriched using Ollama model '{chosen_model}'."
-        return findings, False, "Ollama reachable but generation failed; deterministic fallback active."
+        if ai_count and fallback_count:
+            return (
+                findings,
+                True,
+                f"AI generated guidance for {ai_count} of {len(findings)} finding(s) using "
+                f"{provider_name} model '{chosen_model}'; deterministic fallback used for {fallback_count}.",
+            )
+        if ai_count:
+            return (
+                findings,
+                True,
+                f"AI generated guidance for all {ai_count} finding(s) using {provider_name} model '{chosen_model}'.",
+            )
+        return (
+            findings,
+            False,
+            f"{provider_name} was reachable but generation failed and produced no guidance"
+            f"{f' ({last_error})' if last_error else ''}; deterministic fallback used for all {len(findings)} finding(s).",
+        )
+
+    def _fallback_all(
+        self, findings: List[Dict[str, Any]], status_message: str
+    ) -> Tuple[List[Dict[str, Any]], bool, str]:
+        for finding in findings:
+            finding["ai_explanation"] = self._deterministic_explanation(finding, reason=status_message)
+        return findings, False, status_message
 
     def _query_ollama(self, finding: Dict[str, Any], *, base_url: str, model: str) -> str | None:
-        prompt = (
+        prompt = self._build_prompt(finding)
+        try:
+            with httpx.Client(timeout=httpx.Timeout(float(settings.ollama_timeout_seconds))) as client:
+                response = client.post(
+                    f"{base_url}/api/generate",
+                    json={"model": model, "prompt": prompt, "stream": False},
+                )
+            if response.status_code == 200:
+                text = str(response.json().get("response", "")).strip()
+                return text or None
+        except (httpx.RequestError, ValueError, TypeError, KeyError, AttributeError):
+            return None
+        return None
+
+    def _query_openai_compatible(
+        self, finding: Dict[str, Any], *, base_url: str, model: str, api_key: str
+    ) -> Tuple[str | None, str]:
+        try:
+            with httpx.Client(timeout=httpx.Timeout(float(settings.ai_timeout_seconds))) as client:
+                response = client.post(
+                    f"{base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={
+                        "model": model,
+                        "messages": [{"role": "user", "content": self._build_prompt(finding)}],
+                        "temperature": 0.2,
+                        "max_tokens": 220,
+                    },
+                )
+            if response.status_code in {401, 403}:
+                return None, f"Hosted AI provider rejected the backend API key (HTTP {response.status_code})."
+            if response.status_code == 429:
+                return None, "Hosted AI provider rate limit reached (HTTP 429)."
+            if response.status_code >= 400:
+                return None, f"Hosted AI provider request failed (HTTP {response.status_code})."
+            content = response.json()["choices"][0]["message"]["content"]
+            if isinstance(content, str) and content.strip():
+                return content.strip(), ""
+            return None, "Hosted AI provider returned an empty response."
+        except httpx.TimeoutException:
+            return None, "Hosted AI provider request timed out."
+        except httpx.RequestError:
+            return None, "Hosted AI provider is unreachable from the backend."
+        except (ValueError, KeyError, IndexError, TypeError):
+            return None, "Hosted AI provider returned an invalid response."
+
+    @staticmethod
+    def _build_prompt(finding: Dict[str, Any]) -> str:
+        return (
             "You are BugHunter, a defensive application security engineer. "
             "Given ONLY the verified finding evidence below, write a concise 3-4 sentence explanation covering: "
             "(1) why this pattern poses a defensive security risk, and (2) the exact safe remediation.\n"
@@ -79,19 +178,6 @@ class AIService:
             f"Evidence: {str(finding.get('evidence', ''))[:400]}\n"
             "Do not invent facts beyond the evidence provided."
         )
-        try:
-            with httpx.Client(timeout=float(settings.ollama_timeout_seconds)) as client:
-                resp = client.post(
-                    f"{base_url.rstrip('/')}/api/generate",
-                    json={"model": model, "prompt": prompt, "stream": False},
-                )
-                if resp.status_code == 200:
-                    text = str(resp.json().get("response", "")).strip()
-                    if text:
-                        return text
-        except Exception:
-            return None
-        return None
 
     def _deterministic_explanation(self, finding: Dict[str, Any], *, reason: str) -> str:
         return (

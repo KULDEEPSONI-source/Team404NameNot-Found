@@ -19,7 +19,7 @@ export const Settings: React.FC = () => {
     api.getSettings().then((res) => {
       setData(res);
       setAllowedHostsInput(res.allowed_hosts.join(", "));
-    });
+    }).catch((err: unknown) => setError(getApiErrorMessage(err, "Could not load backend configuration.")));
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -52,7 +52,11 @@ export const Settings: React.FC = () => {
   };
 
   if (!data) {
-    return <div className="p-8 text-sm text-[#8792A8]">Loading platform configuration...</div>;
+    return (
+      <div className="p-8 text-sm text-[#8792A8]">
+        {error ? <div className="text-red-200">{error}</div> : "Loading platform configuration..."}
+      </div>
+    );
   }
 
   const capBadge = (label: string, available: boolean) => (
@@ -93,13 +97,13 @@ export const Settings: React.FC = () => {
           <form onSubmit={handleSave} className="space-y-5">
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
               <Cpu className="h-4 w-4 text-[#00E5FF]" />
-              Ollama Local AI & Security Guardrails
+              AI Provider & Security Guardrails
             </h2>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-xs uppercase tracking-wider text-[#8792A8]">
-                  Ollama Base URL
+                  Local Ollama Base URL
                 </label>
                 <input
                   value={data.ollama_base_url}
@@ -109,14 +113,14 @@ export const Settings: React.FC = () => {
               </div>
               <div>
                 <label className="mb-1.5 block text-xs uppercase tracking-wider text-[#8792A8]">
-                  Ollama Model Name
+                  Local Ollama Model Name
                 </label>
                 <input
                   value={data.ollama_model}
                   onChange={(e) => setData({ ...data, ollama_model: e.target.value })}
                   className="w-full rounded-xl border border-white/15 bg-[#070910] px-3.5 py-2.5 text-sm focus:border-[#00E5FF] focus:outline-none"
                 />
-                {data.available_models.length > 0 && (
+                {data.ai_provider === "ollama" && data.available_models.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {data.available_models.map((m) => (
                       <button
@@ -168,7 +172,7 @@ export const Settings: React.FC = () => {
                   onChange={(e) => setData({ ...data, ollama_enabled: e.target.checked })}
                   className="accent-[#00E5FF]"
                 />
-                Enable local Ollama AI finding explanations (falls back deterministically if offline)
+                Enable AI finding explanations (uses deterministic guidance if the provider is unavailable)
               </label>
               <label className="flex cursor-pointer items-center gap-2.5 text-xs">
                 <input
@@ -180,6 +184,10 @@ export const Settings: React.FC = () => {
                 Restrict API Lab & Playwright browser exploration strictly to localhost
               </label>
             </div>
+            <p className="text-xs leading-relaxed text-[#8792A8]">
+              Hosted AI is configured with backend-only environment variables. API keys are never sent to this page or
+              exposed through Vite variables.
+            </p>
 
             <button
               type="submit"
@@ -197,7 +205,10 @@ export const Settings: React.FC = () => {
             <Shield className="h-4 w-4 text-[#8B5CF6]" />
             Runtime Tool Capabilities
           </h2>
-          {capBadge("Ollama Local LLM", data.ollama_available)}
+          {capBadge(`AI Provider (${data.ai_provider})`, data.ai_available)}
+          <p className="rounded-xl border border-white/10 bg-[#070910]/60 px-3.5 py-2.5 text-xs leading-relaxed text-[#8792A8]">
+            {data.ai_status} Active model: {data.ai_model || "not configured"}.
+          </p>
           {capBadge("Bandit Python Analyzer", data.bandit_available)}
           {capBadge("Semgrep Pattern Engine", data.semgrep_available)}
           {capBadge("Playwright Browser Engine", data.playwright_available)}

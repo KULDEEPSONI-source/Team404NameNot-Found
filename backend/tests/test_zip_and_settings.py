@@ -3,6 +3,8 @@ import time
 import zipfile
 from fastapi.testclient import TestClient
 from app.main import app
+from app.config import settings
+import app.services.settings_service as settings_module
 
 
 def test_zip_upload_scan_and_settings_and_directory_inspect():
@@ -57,3 +59,26 @@ def test_zip_upload_scan_and_settings_and_directory_inspect():
         )
         assert s_put.status_code == 200
         assert s_put.json()["allow_localhost_only"] is True
+
+
+def test_settings_reports_hosted_ai_status_without_exposing_api_key(monkeypatch):
+    secret = "backend-only-test-secret"
+    monkeypatch.setattr(settings, "ai_provider", "openai-compatible")
+    monkeypatch.setattr(settings, "ai_base_url", "https://ai.example.test/v1")
+    monkeypatch.setattr(settings, "ai_model", "hosted-model")
+    monkeypatch.setattr(settings, "ai_api_key", secret)
+    monkeypatch.setattr(
+        settings_module,
+        "check_openai_compatible_status",
+        lambda base_url, api_key: (True, ["hosted-model"], "Connected."),
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/settings")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ai_provider"] == "openai-compatible"
+    assert payload["ai_available"] is True
+    assert secret not in response.text
+    assert "ai_api_key" not in payload

@@ -282,6 +282,9 @@ class ScanOrchestrator:
                 ollama_base_url=runtime["ollama_base_url"],
                 ollama_model=runtime["ollama_model"],
                 ollama_enabled=enable_ai and runtime["ollama_enabled"],
+                ai_provider=runtime["ai_provider"],
+                ai_base_url=runtime["ai_base_url"],
+                ai_model=runtime["ai_model"],
             )
             agent_manager.add_log("info", ai_msg, stage="AI Engine")
 
@@ -321,7 +324,7 @@ class ScanOrchestrator:
             scan.current_stage = "Completed with skipped tools" if skipped_tools else "Completed"
             scan.security_score = score
             scan.ai_enriched = ai_used
-            scan.ai_model = runtime["ollama_model"] if ai_used else None
+            scan.ai_model = runtime["ai_model"] if ai_used else None
             scan.completed_at = datetime.now(timezone.utc)
             skipped_summary = f" Skipped analyzers: {'; '.join(skipped_tools)}." if skipped_tools else ""
             completion = "Partially completed" if skipped_tools else "Completed"

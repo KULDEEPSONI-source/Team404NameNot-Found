@@ -308,6 +308,9 @@ class PlaywrightWorkflowService:
                 ollama_base_url=runtime["ollama_base_url"],
                 ollama_model=runtime["ollama_model"],
                 ollama_enabled=req.enable_ai and runtime["ollama_enabled"],
+                ai_provider=runtime["ai_provider"],
+                ai_base_url=runtime["ai_base_url"],
+                ai_model=runtime["ai_model"],
             )
 
             existing_count = db.query(Finding).count()
@@ -359,7 +362,7 @@ class PlaywrightWorkflowService:
             scan.endpoints_discovered = len(visited)
             scan.security_score = score
             scan.ai_enriched = ai_used
-            scan.ai_model = runtime["ollama_model"] if ai_used else None
+            scan.ai_model = runtime["ai_model"] if ai_used else None
             scan.completed_at = datetime.now(timezone.utc)
             scan.summary = (
                 f"Explored {len(visited)} page(s), {discovered_links_total} link(s), {forms_total} form(s), "
